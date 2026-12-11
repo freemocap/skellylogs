@@ -11,18 +11,22 @@ from skellylogs.package_log_quieters import DEFAULT_NOISY_PACKAGES, suppress_noi
 
 
 def _cleanup_log_queue() -> None:
-    """Close the websocket log queue and join its background feeder thread.
+    """Close the websocket log queue without waiting for its background feeder thread.
 
     Registered as an atexit handler so every process that calls
     configure_logging() gets automatic cleanup without the consumer
     needing to know about the internal queue.
+
+    Only an open websocket reads this queue. With no reader the feeder blocks
+    for ever on a full pipe, so the exit does not join it: records still
+    buffered at exit are dropped (websocket delivery is best effort).
     """
     try:
         q = get_websocket_log_queue()
     except ValueError:
         return  # queue was never created
     q.close()
-    q.join_thread()
+    q.cancel_join_thread()  # also cancels the join that multiprocessing itself runs at exit
 
 
 def _add_log_method(level: LogLevels, name: str) -> None:

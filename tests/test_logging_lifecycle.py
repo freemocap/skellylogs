@@ -92,3 +92,22 @@ if __name__ == "__main__":
 ''')
     subprocess.run([sys.executable, "-B", str(script), str(tmp_path / "child.log")],
                    check=True, timeout=20, capture_output=True)
+
+
+def test_exit_does_not_wait_for_undrained_owned_queue(tmp_path):
+    """With no reader (no websocket open), the feeder of the owned queue blocks on a full pipe; exit must not wait."""
+    code = (
+        "import logging\n"
+        "from skellylogs import configure_logging, LogLevels\n"
+        f"configure_logging(LogLevels.INFO, log_file_path={str(tmp_path / 'undrained.log')!r})\n"
+        "logging.getLogger('undrained').info('x' * 100000)\n"  # one record is larger than the pipe buffer
+    )
+    process = subprocess.Popen([sys.executable, "-B", "-c", code],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        _, errors = process.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()  # the child starts no process of its own, only the feeder thread
+        process.communicate()
+        raise AssertionError("the exit waited for the feeder thread of the undrained log queue")
+    assert process.returncode == 0, errors.decode(errors="replace")

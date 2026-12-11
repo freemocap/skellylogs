@@ -30,6 +30,15 @@ feeder joining. Replacing the queue with a thread-only queue would break spawned
 worker logging. Cancelling feeder joins is not an acceptable general fix: a
 producer exiting mid-write can leave the shared pipe/lock unusable for others.
 
+**Update 2026-11-27.** `_cleanup_log_queue` now calls `close()` then
+`cancel_join_thread()`, only for the queue that `configure_logging` owns (the
+main process). Child producers keep multiprocessing's normal exit-time join.
+Records still buffered in the owner at exit are dropped. The risk above
+remains for a reader or producer that outlives the owner: on POSIX the owner
+can die holding the queue's write lock (Windows has none). The test
+`test_exit_does_not_wait_for_undrained_owned_queue` replaces the diagnostic
+script; before this change it failed (the exit hung past 10 s).
+
 In FreeMoCap:
 
 - `freemocap/api/websocket/websocket_server.py::_logs_relay` consumes the shared
